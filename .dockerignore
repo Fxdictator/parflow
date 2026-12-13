@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!ParFlow Logo.png
+!app/
+!app/**
+!migrations/
+!migrations/**
+!static/
+!static/**
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
