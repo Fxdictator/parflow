@@ -1,0 +1,293 @@
+@import "tailwindcss";
+@source "./index.html";
+@source "./assets/app.js";
+
+@theme {
+  --color-parflow-white: #fff;
+  --color-parflow-mist: #f8fafc;
+  --color-parflow-silver: #e2e8f0;
+  --color-parflow-muted: #94a3b8;
+  --color-parflow-slate: #334155;
+  --color-parflow-navy: #0f172a;
+  --color-parflow-deep: #1e3a8a;
+  --color-parflow-klein: #002fa7;
+  --color-parflow-blue: #0284c7;
+  --color-parflow-ice: #e0f2fe;
+}
+
+@layer base {
+  [x-cloak] { display: none !important; }
+  body { @apply m-0 bg-parflow-mist text-parflow-navy antialiased; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+  h1, h2, p { margin: 0; }
+  h1 { @apply text-3xl font-bold leading-tight tracking-tight md:text-[2.6rem]; letter-spacing: -.045em; }
+  h2 { @apply text-lg font-bold leading-tight; letter-spacing: -.025em; }
+  p { @apply text-[.925rem] text-slate-600; }
+  button, a, input, select, summary { @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-parflow-blue; }
+  button, summary { @apply cursor-pointer; }
+  button:disabled { @apply cursor-not-allowed opacity-45; }
+  label { @apply flex min-w-0 flex-col gap-1.5 text-sm font-semibold; }
+  input:not([type=checkbox]), select { @apply min-h-11 w-full rounded-lg border border-parflow-silver bg-white px-3 py-2 text-base font-normal; }
+  fieldset { @apply space-y-2 rounded-lg border border-parflow-silver p-3; }
+  legend { @apply px-1 text-sm font-semibold; }
+}
+
+@layer components {
+  .frame { @apply mx-auto w-full max-w-[74rem] px-4 sm:px-7 lg:px-10; }
+  .topbar { @apply border-b border-parflow-silver bg-white; padding-top: env(safe-area-inset-top, 0px); }
+  .topbar-inner { @apply flex min-h-16 items-center justify-between gap-3; }
+  .brand { @apply inline-flex shrink-0 items-center gap-2 text-[1.45rem] font-bold tracking-tight text-parflow-navy; }
+  .brand img { @apply h-9 w-9 rounded-md object-cover; }
+  .top-right, .profile { @apply flex items-center gap-2 sm:gap-3; }
+  .profile-name { @apply hidden text-sm font-semibold text-parflow-slate sm:inline; }
+  .avatar { @apply grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-50 text-xs font-bold text-parflow-deep; }
+  .sync-pill, .status-pill { @apply inline-flex shrink-0 items-center gap-2 rounded-full border border-parflow-silver bg-white px-3 py-1.5 text-xs font-semibold text-parflow-slate sm:text-sm; }
+  .sync-pill i, .status-pill i { @apply h-2 w-2 rounded-full bg-parflow-blue; }
+  .sync-pill.pending i { @apply bg-parflow-muted; }
+  .status-pill.registration, .status-pill.live { @apply border-blue-100 bg-blue-50 text-parflow-deep; }
+  .status-pill.settled i { @apply bg-parflow-muted; }
+  .workspace { @apply pb-14 pt-7 sm:pt-10; }
+  .match-heading { @apply flex flex-wrap items-end justify-between gap-3; }
+  .eyebrow { @apply mb-2 text-xs font-bold uppercase tracking-[.13em] text-parflow-deep; }
+  .metadata { @apply mt-2 flex flex-wrap gap-x-2 gap-y-1 text-sm; }
+  .tabs { @apply mb-6 mt-6 flex gap-4 overflow-x-auto border-b border-parflow-silver sm:gap-7; }
+  .tabs button { @apply shrink-0 border-b-2 border-transparent px-0.5 pb-3 pt-2 text-sm font-semibold text-slate-600 sm:text-base; }
+  .tabs button:is(.selected, [aria-current=page]) { @apply border-parflow-klein text-parflow-klein; }
+  .dock-icon, .dock-mobile-label, .mobile-view-switch { display: none; }
+  .panel { @apply min-w-0 rounded-2xl border border-parflow-silver bg-white p-4 sm:p-6; box-shadow: 0 1px 2px #0f172a07; }
+  .loading, .welcome { @apply mt-8; }
+  .welcome { @apply max-w-xl space-y-4; }
+  .feedback { @apply mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-parflow-ice px-4 py-3 text-sm; }
+  .feedback.problem { @apply border-slate-300 bg-slate-100; }
+  .stack { @apply grid content-start gap-4; }
+  .spaced { @apply mt-4; }
+  .actions { @apply flex flex-wrap items-center gap-2; }
+  .lobby-grid { @apply grid items-start gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(17rem,1fr)] lg:gap-5; }
+  .section-head { @apply flex flex-wrap items-start justify-between gap-3; }
+  .section-head p, .person p, .course-card p { @apply mt-1 text-sm text-slate-600; }
+  .button { @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-parflow-silver bg-white px-3.5 py-2 text-center text-sm font-semibold text-parflow-slate hover:bg-slate-50; }
+  .button.primary { @apply border-parflow-klein bg-parflow-klein text-white hover:bg-parflow-deep; }
+  .button.compact { @apply min-h-9 px-3; }
+  .text-button { @apply px-1 py-1 text-sm font-semibold text-parflow-klein underline underline-offset-2; }
+  .stats { @apply my-5 grid grid-cols-3 gap-2 sm:gap-3; }
+  .stats > div { @apply flex min-h-20 flex-col justify-center rounded-xl border border-parflow-silver bg-parflow-mist px-3 py-2 text-sm font-medium text-parflow-slate sm:px-4; }
+  .stats > div:first-child { @apply border-blue-100 bg-blue-50 text-parflow-deep; }
+  .stat-num { @apply leading-tight text-2xl font-bold tabular-nums sm:text-3xl; }
+  .rsvp-actions .button { @apply grow sm:grow-0; }
+  .inline-form { @apply mt-4 flex flex-wrap items-end gap-2; }
+  .roster-panel, .table-panel { @apply overflow-hidden p-0; }
+  .padded { @apply px-4 py-4 sm:px-6 sm:py-5; }
+  .person-row { @apply flex flex-wrap items-center gap-2 border-t border-parflow-silver px-4 py-3 sm:gap-3 sm:px-6; }
+  .person { @apply flex min-w-0 items-center gap-2 sm:gap-3; }
+  .person-row .person { @apply grow; }
+  .person strong, .flight-summary strong { @apply text-sm font-semibold sm:text-base; }
+  .person p { @apply mt-0 text-xs sm:text-sm; }
+  .tag { @apply inline-flex shrink-0 items-center rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-parflow-slate; }
+  .tag.blue { @apply bg-blue-50 text-parflow-deep; }
+  .roster-status { @apply min-w-12 text-right text-xs font-semibold text-slate-600 sm:min-w-16 sm:text-sm; }
+  .roster-status.playing { @apply text-parflow-klein; }
+  .guest-link { @apply basis-full pl-11; }
+  .link-copy { @apply flex items-center gap-2; }
+  .flight-list { @apply mt-4 grid gap-2; }
+  .flight-summary, .flight-details { @apply rounded-xl border border-parflow-silver bg-parflow-mist; }
+  .flight-summary, .flight-details summary { @apply flex items-center gap-3 p-3; }
+  .flight-details { @apply mt-2; }
+  .flight-details summary { list-style: none; }
+  .flight-details summary::-webkit-details-marker { display: none; }
+  .flight-details summary::after { content: '+'; @apply ml-auto text-parflow-deep; }
+  .flight-details[open] summary::after { content: '−'; }
+  .flight-details small { @apply block text-sm text-slate-600; }
+  .flight-details p { @apply px-3; }
+  .flight-details ul { @apply px-3 pb-3 pt-1 text-sm leading-6 text-parflow-slate; }
+  .flight-icon { @apply grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-blue-100 bg-blue-50 text-sm font-bold text-parflow-deep; }
+  .course-card { @apply border-blue-100 bg-[#edf4ff]; }
+  .manual-editor { @apply lg:col-span-2; }
+  .form-grid { @apply grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3; }
+  .score-toolbar { @apply flex flex-wrap items-end justify-between gap-3; }
+  .score-toolbar select { @apply min-w-36; }
+  .segments { @apply inline-flex rounded-lg border border-parflow-silver bg-white p-1; }
+  .segments button { @apply rounded-md px-3 py-2 text-sm font-semibold text-parflow-slate; }
+  .segments button[aria-pressed=true] { @apply bg-blue-50 text-parflow-deep; }
+  .hole-heading { @apply flex flex-wrap items-center justify-between gap-3; }
+  .hole-heading h2 { @apply text-2xl sm:text-3xl; }
+  .hole-strip { @apply my-4 grid grid-cols-9 gap-1.5 lg:grid-cols-[repeat(18,minmax(0,1fr))]; }
+  .hole-button { @apply grid min-h-9 place-items-center rounded-lg border border-parflow-silver text-sm font-semibold tabular-nums hover:border-parflow-blue; }
+  .hole-button.complete { @apply bg-blue-50 text-parflow-deep; }
+  .hole-button.active { @apply border-parflow-klein bg-parflow-klein text-white; }
+  .section-note { @apply py-2; }
+  .score-row { @apply grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 border-t border-parflow-silver py-3 md:grid-cols-[minmax(0,1fr)_auto_auto] md:gap-x-4; }
+  .score-controls { @apply col-span-2 row-start-2 grid grid-cols-5 gap-1 md:col-span-1 md:row-start-auto md:flex; }
+  .score-button, .stepper button { @apply min-h-10 min-w-9 rounded-md border border-parflow-silver px-1 text-sm font-semibold hover:bg-blue-50 sm:px-3; }
+  .score-button[aria-pressed=true] { @apply border-parflow-klein bg-blue-50 text-parflow-klein; }
+  .stepper { @apply col-start-2 row-start-1 flex items-center gap-1 rounded-lg bg-parflow-mist md:col-start-3 md:row-start-auto; }
+  .stepper output { @apply min-w-9 text-center font-bold tabular-nums; }
+  .score-navigation { @apply justify-between border-t border-parflow-silver pt-3; }
+  .table-scroll { @apply overflow-x-auto; }
+  table { @apply w-full border-collapse text-left text-sm tabular-nums; }
+  th, td { @apply whitespace-nowrap border-t border-parflow-silver px-3 py-3; }
+  th { @apply font-semibold; }
+  thead { @apply bg-parflow-mist text-parflow-slate; }
+  td.under { @apply bg-blue-100 font-bold text-parflow-deep; }
+  td.over { @apply bg-slate-100 text-parflow-slate; }
+  .conflict-row, .course-row { @apply flex flex-wrap items-center justify-between gap-3 border-t border-parflow-silver py-3; }
+  .round-actions { @apply flex justify-end; }
+  .course-holes { @apply grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6; }
+  .check { @apply flex-row items-center; }
+  .match-link { @apply flex items-center justify-between gap-2 border-t border-parflow-silver py-2 text-sm text-parflow-klein; }
+}
+
+@media (width < 48rem) {
+  html:has(.dock-tabs) {
+    --dock-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px));
+    --dock-space: calc(4.5rem + var(--dock-safe-bottom));
+    scroll-padding-bottom: var(--dock-space);
+  }
+
+  .dock-workspace { padding-top: 1.25rem; padding-bottom: calc(var(--dock-space) + 1rem); }
+  .dock-workspace .match-heading { margin-bottom: 1rem; }
+
+  .dock-tabs {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .25rem;
+    margin: 0;
+    padding: .375rem max(.5rem, env(safe-area-inset-right, 0px)) calc(.375rem + var(--dock-safe-bottom)) max(.5rem, env(safe-area-inset-left, 0px));
+    border: 0;
+    border-top: 1px solid var(--color-parflow-silver);
+    background: var(--color-parflow-white);
+    box-shadow: 0 -4px 20px #0f172a0d;
+  }
+
+  .match-dock { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dock-tabs button {
+    display: flex;
+    min-height: 3.25rem;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .125rem;
+    border: 0;
+    border-radius: .625rem;
+    padding: .25rem .125rem;
+    font-size: .75rem;
+    line-height: 1rem;
+    white-space: nowrap;
+  }
+
+  .dock-tabs .dock-desktop-view, .dock-desktop-label { display: none; }
+  .dock-mobile-label, .dock-icon { display: block; }
+  .dock-icon { font-size: 1.25rem; line-height: 1.375rem; }
+  .dock-tabs button:is([aria-current=page], .child-active) {
+    background: var(--color-parflow-ice);
+    color: var(--color-parflow-klein);
+  }
+
+  .mobile-view-switch {
+    display: flex;
+    gap: .375rem;
+    margin-bottom: 1rem;
+  }
+
+  .mobile-view-switch button {
+    min-height: 2.75rem;
+    padding: .375rem .875rem;
+    border: 1px solid var(--color-parflow-silver);
+    border-radius: .625rem;
+    background: var(--color-parflow-white);
+    color: var(--color-parflow-slate);
+    font-size: .875rem;
+    font-weight: 600;
+  }
+
+  .mobile-view-switch button[aria-current=page] {
+    border-color: var(--color-parflow-klein);
+    color: var(--color-parflow-klein);
+  }
+}
+
+@layer components {
+  .bet-tabs { @apply w-fit; }
+  .focused-prop { @apply border-parflow-blue; }
+  .bet-row { @apply flex flex-wrap items-center justify-between gap-3 border-t border-parflow-silver pt-3; }
+  .amendment-box, .hole-market { @apply rounded-lg border border-blue-100 bg-blue-50 p-3 text-parflow-deep; }
+  .hole-market { @apply mb-3; }
+  .hole-market p + button { @apply mt-2; }
+  .wallet-panel { @apply border-blue-100; }
+  .wallet-total { @apply text-xl font-bold tabular-nums text-parflow-klein sm:text-2xl; }
+  .wallet-panel .stat-num { @apply break-all text-base sm:text-2xl; }
+}
+
+@layer components {
+  .directory-layout { @apply grid items-start gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(16rem,1fr)]; }
+  .directory-stats { @apply grid-cols-2; }
+  .player-summary { @apply border-blue-100 bg-blue-50; }
+  .flight-route { @apply flex w-full items-center justify-between gap-3 rounded-xl border border-parflow-silver bg-parflow-mist px-4 py-3 text-left hover:border-parflow-blue; }
+  .flight-route small { @apply block text-sm text-parflow-slate; }
+  .setup-row { @apply flex flex-wrap items-center justify-between gap-3 rounded-xl border border-parflow-silver bg-parflow-mist p-3; }
+  .setup-row[data-team=A] { @apply border-l-4 border-l-parflow-klein; }
+  .setup-row[data-team=B] { @apply border-l-4 border-l-parflow-muted; }
+  .setup-row[data-team=A] .team-label { @apply bg-parflow-deep text-white; }
+  .setup-row[data-team=B] .team-label { @apply bg-parflow-silver text-parflow-navy; }
+  .setup-controls { @apply flex basis-full flex-wrap items-end gap-3 border-t border-parflow-silver pt-2; }
+  .setup-controls .check { @apply min-h-11; }
+}
+
+@layer components {
+  .press-panel { @apply rounded-lg border border-blue-100 bg-blue-50 p-3 sm:p-4; }
+  .press-panel h3 { @apply text-base font-bold text-parflow-deep; }
+  .press-breakdown { @apply basis-full text-sm text-parflow-slate; }
+}
+
+@layer components {
+  .team-momentum { @apply my-4; }
+  .team-momentum h3, .audit-section h3 { @apply text-sm font-bold text-parflow-deep; }
+  .momentum-strip { @apply my-2; }
+  .momentum-hole { @apply min-h-11 gap-0 px-0 leading-tight; }
+  .momentum-hole small { @apply text-xs; }
+  .momentum-hole[data-outcome=A], .momentum-key [data-outcome=A] { @apply border-parflow-deep bg-parflow-deep text-white; }
+  .momentum-hole[data-outcome=B], .momentum-key [data-outcome=B] { @apply border-parflow-slate bg-parflow-slate text-white; }
+  .momentum-hole[data-outcome=PUSH], .momentum-key [data-outcome=PUSH] { @apply border-parflow-silver bg-parflow-mist text-parflow-navy; }
+  .momentum-hole[data-outcome=PENDING] { @apply border-dashed text-slate-600; }
+  .momentum-hole.selected { @apply outline-2 outline-offset-2 outline-parflow-blue; }
+  .momentum-key { @apply flex flex-wrap gap-2; }
+  .momentum-key span { @apply rounded border px-2 py-1 text-xs font-semibold; }
+  .winner-banner { @apply mb-3 mt-4 rounded-xl border border-parflow-silver bg-parflow-mist px-4 py-3 text-sm font-bold uppercase tracking-wide; }
+  .winner-banner[data-outcome=A] { @apply border-parflow-deep bg-parflow-deep text-white; }
+  .winner-banner[data-outcome=B] { @apply border-parflow-slate bg-parflow-slate text-white; }
+  .team-cards { @apply grid gap-3 pb-3; }
+  .team-score-card { @apply min-w-0 rounded-xl border border-parflow-silver bg-parflow-mist px-3; }
+  .team-score-card[data-team=A] { @apply border-blue-200 bg-blue-50/55; }
+  .team-score-card[data-team=B] { @apply bg-slate-100; }
+  .team-score-card.winning-team { @apply border-parflow-deep ring-1 ring-parflow-deep; }
+  .team-score-card.winning-team[data-team=A] { @apply bg-blue-100/75; }
+  .team-score-card.winning-team[data-team=B] { @apply border-parflow-slate bg-slate-200/75 ring-parflow-slate; }
+  .team-card-heading { @apply flex flex-wrap items-center justify-between gap-2 py-3 text-sm font-semibold text-parflow-slate; }
+  .team-card-heading h3 { @apply text-base font-bold text-parflow-deep; }
+  .team-score-card[data-team=B] .team-card-heading h3 { @apply text-parflow-slate; }
+  .score-player-name { @apply flex flex-wrap items-center gap-x-2 gap-y-1; }
+  .best-badge { @apply rounded bg-parflow-deep px-1.5 py-0.5 text-[.65rem] font-bold uppercase tracking-wide whitespace-nowrap text-white; }
+  .team-score-card[data-team=B] .best-badge { @apply bg-parflow-slate; }
+  .score-table-team[data-team=A], .grid-best[data-team=A] { @apply bg-parflow-deep text-white; }
+  .score-table-team[data-team=B], .grid-best[data-team=B] { @apply bg-parflow-slate text-white; }
+  .score-table-team[data-team=NONE] { @apply bg-parflow-mist; }
+  .grid-best { @apply font-bold; }
+  .transfer-card { @apply grid grid-cols-2 gap-3 rounded-xl border border-parflow-silver bg-parflow-mist p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-center; }
+  .transfer-card small, .audit-section th small { @apply block text-xs font-semibold; }
+  .transfer-card small { @apply text-parflow-slate; }
+  .transfer-amount { @apply col-span-full text-parflow-klein sm:col-span-1; }
+  .audit-panel summary, .audit-detail summary { @apply flex flex-wrap items-center justify-between gap-2; }
+  .audit-panel summary span, .audit-detail summary span { @apply text-sm text-parflow-slate; }
+  .audit-panel summary::after, .audit-detail summary::after { content: '+'; @apply text-parflow-klein; }
+  .audit-panel[open] > summary::after, .audit-detail[open] > summary::after { content: '−'; }
+  .audit-section h3 { @apply mb-2; }
+  .audit-section th[data-team=A] { @apply bg-blue-100; }
+  .audit-section th[data-team=B] { @apply bg-parflow-silver; }
+  .audit-detail { @apply rounded-lg border border-parflow-silver; }
+  .audit-detail summary, .audit-entry, .audit-totals { @apply px-3 py-3; }
+  .audit-entry { @apply grid gap-3 border-t border-parflow-silver; }
+  .audit-totals { @apply flex flex-wrap gap-2; }
+  .audit-section .table-scroll { @apply rounded-lg border border-parflow-silver; }
+  .audit-detail > .table-scroll { @apply rounded-none border-0; }
+}

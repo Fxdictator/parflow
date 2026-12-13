@@ -1,0 +1,1097 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F8FAFC">
+  <title>ParFlow</title>
+  <link rel="icon" href="/logo.png">
+  <link rel="stylesheet" href="/assets/parflow.css">
+  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script defer src="/assets/score-journal.js"></script>
+  <script defer src="/assets/betting-ui.js"></script>
+  <script defer src="/assets/flight-ui.js"></script>
+  <script defer src="/assets/scorecard-ui.js"></script>
+  <script defer src="/assets/app.js"></script>
+  <script defer src="/assets/alpine.min.js"></script>
+</head>
+<body x-data="parflow">
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <a href="/" class="brand" aria-label="ParFlow home" @click="if (match?.single_flight) { $event.preventDefault(); goFlightHome(); }"><img src="/logo.png" alt="" width="40" height="40"><span>ParFlow</span></a>
+      <template x-if="match">
+        <div class="top-right">
+          <span class="sync-pill" :class="{pending: queue.length || !online}" role="status"><i></i><span x-text="syncLabel"></span></span>
+          <div class="profile"><span class="avatar" x-text="initials(player.name)"></span><span class="profile-name" x-text="player.name"></span></div>
+        </div>
+      </template>
+    </div>
+  </header>
+
+  <main class="frame">
+    <p x-show="loading" class="panel loading" role="status">Loading ParFlow…</p>
+    <div x-cloak x-show="error || notice" class="feedback" :class="{problem: error}" role="status">
+      <span x-text="error || notice"></span><button class="text-button" @click="error = ''; notice = ''" aria-label="Dismiss message">Dismiss</button>
+    </div>
+
+    <template x-if="!loading && sharedProp">
+      <article class="panel welcome stack">
+        <div class="section-head">
+          <div><p class="eyebrow" x-text="'Shared prop · ' + sharedProp.seller"></p>
+            <h1 x-text="sharedProp.tier[0] + sharedProp.tier.slice(1).toLowerCase() + ' ' + compare(sharedProp.comparison) + ' ' + sharedProp.target"></h1>
+            <p x-text="holeRange(sharedProp.start, sharedProp.end) + ' · ' + oddsText(sharedProp.odds) + '× symmetric payout' + (sharedProp.birdie_twice ? ' · Birdie = 2' : '')"></p></div>
+          <span class="tag blue" x-text="sharedProp.settled ? 'Settled' : windowText(sharedProp)"></span>
+        </div>
+        <p x-text="sharedProp.earned + ' qualifying points · maximum ' + sharedProp.ceiling"></p>
+        <p x-show="sharedProp.remaining_cap !== null && windowOpen(sharedProp)"
+          x-text="mmk(sharedProp.remaining_cap) + ' MMK exposure available'"></p>
+        <template x-if="windowOpen(sharedProp) && !sharedProp.is_seller && !sharedProp.entry && !sharedDraft">
+          <div class="actions"><button class="button primary" :disabled="betBusy || !online" @click="openSharedEntry(false)">Buy action</button>
+            <button class="button" x-show="sharedProp.can_counter" :disabled="betBusy || !online" @click="openSharedEntry(true)">Counter-offer</button></div>
+        </template>
+        <template x-if="sharedDraft && windowOpen(sharedProp)">
+          <form class="stack" @submit.prevent="postSharedEntry()">
+            <div class="form-grid">
+              <label>Stake (MMK)<input x-model="sharedDraft.stake_amount" inputmode="numeric" pattern="[0-9]{1,19}" required></label>
+              <label x-show="sharedDraft.counter">Comparison<select x-model="sharedDraft.comparison">
+                <option value="AT_LEAST">At least (≥)</option><option value="STRICTLY_GREATER">More than (&gt;)</option>
+              </select></label>
+              <label x-show="sharedDraft.counter">Odds multiplier<input x-model="sharedDraft.odds" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,6})?" required></label>
+            </div>
+            <p x-show="quote(sharedDraft.stake_amount, sharedDraft.odds)"
+              x-text="'The loser owes ' + mmk(quote(sharedDraft.stake_amount, sharedDraft.odds)) + ' MMK in either direction.'"></p>
+            <div class="actions"><button class="button primary" :disabled="betBusy || !online || !quote(sharedDraft.stake_amount, sharedDraft.odds)"
+                x-text="sharedDraft.counter ? 'Send counter-offer' : 'Confirm purchase'"></button>
+              <button type="button" class="button" @click="sharedDraft = null">Cancel</button></div>
+          </form>
+        </template>
+        <template x-if="sharedProp.entry">
+          <section class="stack">
+            <div class="bet-row"><div><h2>Your entry</h2>
+              <p x-text="(sharedProp.entry.status === 'PENDING' && !windowOpen(sharedProp) ? 'Expired' :
+                ({PENDING:'Awaiting seller',ACCEPTED:'Accepted',DECLINED:'Declined'}[sharedProp.entry.status]))
+                + ' · ' + compare(sharedProp.entry.comparison) + ' ' + sharedProp.target"></p></div>
+              <strong x-text="sharedProp.entry.net === undefined ? mmk(sharedProp.entry.payout) + ' MMK payout' :
+                mmk(sharedProp.entry.net, true) + ' MMK final net'"></strong>
+            </div>
+            <template x-if="sharedProp.amendment && sharedProp.entry.status === 'ACCEPTED'">
+              <div class="amendment-box stack">
+                <div><strong x-text="'Amendment from hole ' + sharedProp.amendment.hole"></strong>
+                  <p x-text="oddsText(sharedProp.amendment.odds) + '× on the whole entry' +
+                    (sharedProp.tier === 'PAR' ? ' · Birdie = ' + (sharedProp.amendment.birdie_twice ? '2' : '1') : '')"></p></div>
+                <span class="tag" x-text="sharedProp.entry.amendment_decision || windowText(sharedProp.amendment)"></span>
+                <div class="actions" x-show="!sharedProp.entry.amendment_decision && windowOpen(sharedProp.amendment)">
+                  <button class="button primary compact" :disabled="!online || betBusy" @click="decideSharedAmendment(true)"
+                    x-text="'Accept · ' + mmk(sharedProp.entry.amendment_payout) + ' MMK payout'"></button>
+                  <button class="button compact" :disabled="!online || betBusy" @click="decideSharedAmendment(false)">Keep original terms</button>
+                </div>
+              </div>
+            </template>
+          </section>
+        </template>
+        <div class="actions"><button class="text-button" @click="loadSharedProp()">Refresh</button><button class="text-button" @click="leaveSharedProp()">ParFlow home</button></div>
+      </article>
+    </template>
+
+    <template x-if="!loading && !match && directoryProfile">
+      <div class="workspace dock-workspace">
+        <div class="match-heading">
+          <div><h1>Flight &amp; Friends</h1><p class="metadata">Set up a round with the people you play with.</p></div>
+          <button class="button primary" @click="directoryTab = 'flights'; newFlightForm()">New flight</button>
+        </div>
+        <nav class="tabs dock-tabs" aria-label="ParFlow dashboard">
+          <button type="button" :aria-current="directoryTab === 'flights' ? 'page' : null" @click="openDirectoryTab('flights')">
+            <span class="dock-icon" aria-hidden="true">⛳</span>Flights
+          </button>
+          <button type="button" :aria-current="directoryTab === 'friends' ? 'page' : null" @click="openDirectoryTab('friends')">
+            <span class="dock-icon" aria-hidden="true">👥</span>Friends
+          </button>
+          <button type="button" :aria-current="directoryTab === 'profile' ? 'page' : null" @click="openDirectoryTab('profile')">
+            <span class="dock-icon" aria-hidden="true">👤</span>Profile
+          </button>
+        </nav>
+
+        <div x-show="directoryTab === 'flights'" class="directory-layout">
+          <section class="stack">
+            <template x-if="flightForm">
+              <form class="panel stack" @submit.prevent="createPersonalFlight()">
+                <h2>Create a flight</h2>
+                <label>Round name<input x-model="flightForm.title" maxlength="120" required placeholder="Saturday at Mandalay"></label>
+                <div class="form-grid">
+                  <label>Round date<input type="date" x-model="flightForm.scheduled_date" required></label>
+                  <label>Course<select x-model.number="flightForm.course_id" required>
+                    <template x-for="course in flightCourses" :key="course.id">
+                      <option :value="course.id" x-text="course.name"></option>
+                    </template>
+                  </select></label>
+                </div>
+                <div class="actions"><button class="button primary" :disabled="directoryBusy">Create flight</button>
+                  <button type="button" class="button" @click="flightForm = null">Cancel</button></div>
+              </form>
+            </template>
+            <section class="panel stack">
+              <div class="section-head"><div><h2>Your flights</h2><p x-show="!flightList.length">Create a flight to add your players, teams, and scorekeeper.</p></div></div>
+              <template x-for="item in flightList" :key="item.id">
+                <button class="flight-route" @click="directoryAction(() => openPersonalFlight(item.id))">
+                  <span><strong x-text="item.title"></strong><small x-text="dateLabel(item.scheduled_date)"></small></span>
+                  <span class="tag blue" x-text="statuses[item.status]"></span>
+                </button>
+              </template>
+            </section>
+            <details class="panel" x-show="matches.length">
+              <summary>Previous group rounds</summary>
+              <template x-for="entry in matches" :key="entry.id">
+                <a class="match-link" :href="'/?match=' + entry.id"><strong x-text="entry.title"></strong><span x-text="entry.group"></span></a>
+              </template>
+            </details>
+          </section>
+          <aside class="panel player-summary">
+            <div class="person"><span class="avatar" x-text="initials(directoryProfile.name)"></span>
+              <div><h2 x-text="directoryProfile.name"></h2><p x-text="tiers[directoryProfile.tier]"></p></div></div>
+            <div class="stats directory-stats">
+              <div><span class="stat-num" x-text="directoryProfile.average_stroke ?? '—'"></span><span>Avg strokes</span></div>
+              <div><span class="stat-num" x-text="directoryProfile.index ?? '—'"></span><span>Handicap index</span></div>
+            </div>
+            <button class="text-button" @click="directoryTab = 'friends'">Manage Friends</button>
+          </aside>
+        </div>
+
+        <div x-show="directoryTab === 'friends'" class="directory-layout">
+          <section class="panel stack">
+            <div class="section-head"><div><h2>Friends</h2><p x-show="!friendList.length">Add people who already use ParFlow.</p></div>
+              <button class="button compact" @click="directoryAction(() => refreshFriends())">Refresh</button></div>
+            <template x-for="friend in friendList" :key="friend.id">
+              <div class="bet-row"><div class="person"><span class="avatar" x-text="initials(friend.name)"></span>
+                <div><strong x-text="friend.name"></strong><p x-text="tiers[friend.tier]"></p></div></div>
+                <div class="actions"><span class="tag blue" x-text="avgStroke(friend)"></span>
+                  <button class="text-button" :aria-label="'Remove ' + friend.name" @click="removeFriend(friend.id)">Remove</button></div>
+              </div>
+            </template>
+          </section>
+          <form class="panel stack" @submit.prevent="connectFriend()">
+            <div><h2>Add a friend</h2></div>
+            <label>Find by<select x-model="friendVia" @change="friendValue = ''">
+              <option value="TELEGRAM_ID">Telegram user ID</option><option value="PHONE">Phone number</option>
+            </select></label>
+            <label><span x-text="friendVia === 'PHONE' ? 'International phone number' : 'Telegram user ID'"></span>
+              <input x-model="friendValue" :inputmode="friendVia === 'PHONE' ? 'tel' : 'numeric'" maxlength="48" required></label>
+            <p x-show="friendVia === 'PHONE'">Phone matches require a verified number and opt-in.</p>
+            <button class="button primary" :disabled="directoryBusy">Add to Friends</button>
+            <button class="button" type="button" :disabled="directoryBusy" @click="lookupContact('CONTACT')">Pick in Telegram</button>
+          </form>
+        </div>
+
+        <div x-show="directoryTab === 'profile'" class="directory-layout">
+          <form class="panel stack" @submit.prevent="saveProfile()">
+            <h2>Your profile</h2>
+            <label>Display name<input x-model="profileName" maxlength="120" required></label>
+            <p x-show="directoryProfile.telegram_id" x-text="'Telegram user ID · ' + directoryProfile.telegram_id"></p>
+            <button class="button primary self-start" :disabled="directoryBusy">Save profile</button>
+            <div x-show="account" class="actions">
+              <button class="button compact" type="button" @click="accountAction('bind')">Create Telegram bind link</button>
+              <button class="button compact" x-show="account?.telegram_linked" type="button" @click="await accountAction('unlink'); await loadDirectory()">Unlink Telegram</button>
+              <button class="button compact" type="button" @click="accountAction('logout')">Sign out</button>
+            </div>
+            <label x-show="bindUrl">Send this after /bind in your private bot chat<input :value="bindUrl" readonly @focus="$el.select()"></label>
+          </form>
+          <section class="panel stack">
+            <div><h2>Phone lookup</h2><p x-text="directoryProfile.phone_discoverable ? 'Other ParFlow users can find you with your exact verified number.' : 'Your number is hidden from phone lookup.'"></p></div>
+            <button class="button" x-show="!directoryProfile.phone_discoverable" :disabled="directoryBusy" @click="lookupContact('PHONE')">Verify phone and opt in</button>
+            <button class="button" x-show="directoryProfile.phone_discoverable" :disabled="directoryBusy" @click="disablePhone()">Turn off phone lookup</button>
+            <button class="text-button self-start" :disabled="directoryBusy" @click="directoryAction(() => loadDirectory())">Refresh profile</button>
+          </section>
+        </div>
+      </div>
+    </template>
+
+    <template x-if="!loading && !match && !directoryProfile && !sharedProp">
+      <section class="panel welcome">
+        <div class="eyebrow">Golf group scorecards</div>
+        <h1>Welcome to ParFlow</h1>
+        <p x-show="!account">Open ParFlow in Telegram or sign in on the web.</p>
+        <a x-show="!account && signInOptions.telegram" class="button primary" href="/api/v1/auth/telegram">Continue with Telegram</a>
+        <form x-show="!account && signInOptions.email" class="inline-form" @submit.prevent="emailLink()">
+          <label class="grow">Email address<input x-model="email" type="email" autocomplete="email" required></label>
+          <button class="button" type="submit">Email me a sign-in link</button>
+        </form>
+        <div x-show="account" class="stack">
+          <p x-text="account?.email || 'Signed in with Telegram'"></p>
+          <div class="actions">
+            <button class="button primary" @click="accountAction('bind')">Create Telegram bind link</button>
+            <button class="button" x-show="account?.telegram_linked" @click="accountAction('unlink')">Unlink Telegram profile</button>
+            <button class="button" @click="accountAction('logout')">Sign out</button>
+          </div>
+          <div x-show="bindUrl"><p>Send this link after <code>/bind</code> in your private chat with the ParFlow bot.</p>
+            <input :value="bindUrl" readonly @focus="$el.select()" aria-label="Telegram bind link">
+            <button class="text-button" @click="navigator.clipboard?.writeText(bindUrl)">Copy link</button>
+          </div>
+          <h2>Your matches</h2>
+          <p x-show="!matches.length">Ask your group organizer for a match link.</p>
+          <template x-for="entry in matches" :key="entry.id">
+            <a class="match-link" :href="'/?match=' + entry.id"><strong x-text="entry.title"></strong><span x-text="entry.group"></span></a>
+          </template>
+        </div>
+      </section>
+    </template>
+
+    <template x-if="match">
+      <div class="workspace dock-workspace">
+        <div class="match-heading">
+          <div>
+            <p class="eyebrow" x-text="match.group_title"></p>
+            <h1 x-text="match.title"></h1>
+            <p class="metadata"><span x-text="dateLabel(match.scheduled_date)"></span><span aria-hidden="true">·</span>
+              <span x-text="match.course_name"></span></p>
+          </div>
+          <span class="status-pill" :class="match.status.toLowerCase()"><i></i><span x-text="statuses[match.status]"></span></span>
+        </div>
+
+        <nav class="tabs dock-tabs match-dock" aria-label="Match views">
+          <button type="button" :class="{'child-active': tab === 'courses'}" :aria-current="tab === 'lobby' ? 'page' : null" @click="openMatchView('lobby')">
+            <span class="dock-icon" aria-hidden="true">👥</span>
+            <span class="dock-desktop-label" x-text="match.single_flight ? 'Flight & Friends' : 'Match lobby'"></span>
+            <span class="dock-mobile-label" x-text="match.single_flight ? 'Flight' : 'Lobby'"></span>
+          </button>
+          <button type="button" :class="{'child-active': tab === 'leaderboard'}" :aria-current="tab === 'scorecard' ? 'page' : null" @click="openMatchView('scorecard')">
+            <span class="dock-icon" aria-hidden="true">▤</span>Scorecard
+          </button>
+          <button type="button" class="dock-desktop-view" :aria-current="tab === 'leaderboard' ? 'page' : null" @click="openMatchView('leaderboard')">Leaderboard</button>
+          <button type="button" :aria-current="tab === 'bets' ? 'page' : null" @click="openMatchView('bets')">
+            <span class="dock-icon" aria-hidden="true">◎</span>Bets
+          </button>
+          <button type="button" :aria-current="tab === 'wallet' ? 'page' : null" @click="openMatchView('wallet')">
+            <span class="dock-icon" aria-hidden="true">✓</span>
+            <span class="dock-desktop-label" x-text="match.single_flight ? 'Settle & Check' : 'Wallet'"></span>
+            <span class="dock-mobile-label" x-text="match.single_flight ? 'Settle' : 'Wallet'"></span>
+          </button>
+          <button type="button" class="dock-desktop-view" x-show="player.organizer" :aria-current="tab === 'courses' ? 'page' : null" @click="openMatchView('courses')">Courses</button>
+        </nav>
+        <nav class="mobile-view-switch" aria-label="Scoring views" x-show="tab === 'scorecard' || tab === 'leaderboard'">
+          <button type="button" :aria-current="tab === 'scorecard' ? 'page' : null" @click="openMatchView('scorecard')">Hole scores</button>
+          <button type="button" :aria-current="tab === 'leaderboard' ? 'page' : null" @click="openMatchView('leaderboard')">Leaderboard</button>
+        </nav>
+        <nav class="mobile-view-switch" aria-label="Flight settings" x-show="player.organizer && (tab === 'lobby' || tab === 'courses')">
+          <button type="button" :aria-current="tab === 'lobby' ? 'page' : null" @click="openMatchView('lobby')" x-text="match.single_flight ? 'Roster' : 'Lobby'"></button>
+          <button type="button" :aria-current="tab === 'courses' ? 'page' : null" @click="openMatchView('courses')">Courses</button>
+        </nav>
+
+                <template x-if="match.single_flight && tab === 'lobby' && personalFlight">
+          <section class="directory-layout">
+            <section class="panel stack">
+              <div class="section-head">
+                <div><h2>Current flight</h2><p x-text="(rosterDraft || personalFlight.players).length + ' / 6 players'"></p></div>
+                <div class="actions">
+                  <button class="button compact" @click="shareFlight(personalFlight.share_url)">Share flight</button>
+                  <button class="button primary compact" x-show="personalFlight.can_edit && !rosterDraft" @click="editPersonalRoster()">Edit roster</button>
+                </div>
+              </div>
+              <template x-if="!rosterDraft">
+                <div class="stack">
+                  <template x-for="member in personalFlight.players" :key="member.user_id">
+                    <div class="setup-row" :data-team="member.team">
+                      <div class="person"><span class="avatar" x-text="initials(member.name)"></span>
+                        <div><strong x-text="member.name"></strong>
+                          <p x-text="[member.guest ? 'Guest' : '', member.scorekeeper ? 'Scorekeeper' : '', member.captain ? 'Captain' : ''].filter(Boolean).join(' · ')"></p></div>
+                      </div>
+                      <div class="actions"><span class="tag blue" x-text="avgStroke(member)"></span>
+                        <span class="tag team-label" x-text="member.team === 'NONE' ? 'No team' : 'Team ' + member.team"></span>
+                        <button class="text-button" x-show="member.can_add_friend" @click="addFlightFriend(member.user_id)">+ Add Friend</button>
+                        <button class="text-button" x-show="player.organizer && member.guest" @click="makeGuestLink(member.player_id)">Claim link</button>
+                      </div>
+                      <label class="guest-link" x-show="guestBind?.id === member.player_id">Guest bind link
+                        <input :value="guestBind?.url || ''" readonly @focus="$el.select()">
+                      </label>
+                    </div>
+                  </template>
+                </div>
+              </template>
+              <template x-if="rosterDraft">
+                <div class="stack">
+                  <template x-for="member in rosterDraft" :key="member.user_id">
+                    <div class="setup-row" :data-team="member.team">
+                      <div class="person"><span class="avatar" x-text="initials(member.name)"></span>
+                        <div><strong x-text="member.name"></strong><p x-text="avgStroke(member)"></p></div>
+                      </div>
+                      <button class="text-button" x-show="member.user_id !== personalFlight.organizer_id"
+                        :aria-label="'Remove ' + member.name" @click="rosterDraft = rosterDraft.filter(item => item.user_id !== member.user_id)">Remove</button>
+                      <div class="setup-controls">
+                        <label>Team<select x-model="member.team" @change="member.captain = false">
+                          <option value="NONE">No team</option><option value="A">Team A</option><option value="B">Team B</option>
+                        </select></label>
+                        <label class="check" x-show="member.team !== 'NONE' && !member.guest">
+                          <input type="checkbox" :checked="member.captain" @change="setCaptain(member)"> Captain</label>
+                        <label class="check" x-show="!member.guest">
+                          <input type="radio" name="flight-scorekeeper" :checked="member.scorekeeper" @change="setKeeper(member.user_id)"> Scorekeeper</label>
+                      </div>
+                    </div>
+                  </template>
+                  <div class="actions"><button class="button primary" :disabled="directoryBusy" @click="savePersonalRoster()">Save roster</button>
+                    <button class="button" @click="rosterDraft = null">Cancel</button></div>
+                </div>
+              </template>
+            </section>
+
+            <aside class="stack">
+              <section class="panel stack" x-show="personalFlight.can_edit">
+                <div><h2>Add players</h2><p>Choose a saved friend or add a guest slot.</p></div>
+                <template x-if="rosterDraft">
+                  <div class="stack">
+                    <p x-show="!availableFlightFriends.length">No additional friends on your list.</p>
+                    <template x-for="friend in availableFlightFriends" :key="friend.id">
+                      <div class="bet-row"><strong x-text="friend.name"></strong>
+                        <span class="tag blue" x-text="avgStroke(friend)"></span>
+                        <button class="button compact" :disabled="rosterDraft.length >= 6"
+                          :aria-label="'Add ' + friend.name + ' to flight'" @click="addFriendSlot(friend)">Add</button>
+                      </div>
+                    </template>
+                  </div>
+                </template>
+                <button class="button" x-show="!rosterDraft" @click="editPersonalRoster()">Choose Friends</button>
+                <button class="text-button self-start" @click="goFlightHome('friends')">Manage Friends</button>
+                <form class="stack" x-show="!rosterDraft && personalFlight.players.length < 6" @submit.prevent="addPersonalGuest()">
+                  <label>Guest name<input x-model="flightGuestName" maxlength="120" required></label>
+                  <button class="button" :disabled="directoryBusy">Add guest slot</button>
+                </form>
+              </section>
+              <section class="panel stack course-card">
+                <div><h2 x-text="match.course_name"></h2><p x-text="'18 holes · Par ' + match.total_par"></p></div>
+                <button class="button primary" x-show="personalFlight.can_edit && !rosterDraft" :disabled="busy"
+                  @click="if (await change('/start')) { await refreshFlightSetup(); await openBetTab('scorecard'); }">Start round</button>
+                <button class="button primary" x-show="match.status !== 'SETUP'" @click="openBetTab('scorecard')">Open scorecard</button>
+              </section>
+            </aside>
+          </section>
+        </template>
+
+        <div x-show="!match.single_flight && tab === 'lobby'" class="lobby-grid">
+          <div class="stack">
+            <section class="panel">
+              <div class="section-head"><div><h2>Registration</h2><p x-text="match.roster_locked ? 'The playing roster is locked.' : 'Let the group know if you’re joining.'"></p></div>
+                <button class="button compact" x-show="player.organizer && !match.roster_locked" @click="guestOpen = !guestOpen">Add guest</button>
+              </div>
+              <div class="stats">
+                <div><span class="stat-num" x-text="count('PLAYING')"></span><span>Playing</span></div>
+                <div><span class="stat-num" x-text="count('MAYBE')"></span><span>Maybe</span></div>
+                <div><span class="stat-num" x-text="count('OUT')"></span><span>Out</span></div>
+              </div>
+              <div class="actions rsvp-actions" x-show="!match.roster_locked">
+                <button class="button" :class="{primary: ownStatus === 'PLAYING'}" :disabled="busy" @click="change('/rsvp', 'POST', {status:'PLAYING'})">I’m playing</button>
+                <button class="button" :class="{primary: ownStatus === 'MAYBE'}" :disabled="busy" @click="change('/rsvp', 'POST', {status:'MAYBE'})">Maybe</button>
+                <button class="button" :class="{primary: ownStatus === 'OUT'}" :disabled="busy" @click="change('/rsvp', 'POST', {status:'OUT'})">Out today</button>
+              </div>
+              <form class="inline-form" x-show="guestOpen && !match.roster_locked" @submit.prevent="addGuest()">
+                <label class="grow">Guest name<input x-model="guestName" maxlength="120" required></label>
+                <button class="button primary" :disabled="busy">Add to roster</button>
+              </form>
+            </section>
+
+            <section class="panel roster-panel">
+              <div class="section-head padded"><div><h2>Player roster</h2><p x-text="match.roster.length + ' responses'"></p></div></div>
+              <p x-show="!match.roster.length" class="padded">RSVPs will appear here.</p>
+              <template x-for="person in match.roster" :key="person.id">
+                <div class="person-row">
+                  <div class="person"><span class="avatar" x-text="initials(person.name)"></span><div><strong x-text="person.name"></strong><p x-text="person.guest ? 'Guest' : (person.id === player.id ? 'You' : 'Member')"></p></div></div>
+                  <span class="tag" x-text="tiers[person.tier]"></span>
+                  <span class="roster-status" :class="person.status.toLowerCase()" x-text="{PLAYING:'Playing',MAYBE:'Maybe',OUT:'Out'}[person.status]"></span>
+                  <div class="guest-link" x-show="player.organizer && person.guest">
+                    <button class="text-button" @click="makeGuestLink(person.id)">Create guest bind link</button>
+                    <div class="link-copy" x-show="guestBind?.id === person.id"><input :value="guestBind?.url || ''" readonly @focus="$el.select()" aria-label="Guest bind link">
+                      <button class="text-button" @click="navigator.clipboard?.writeText(guestBind.url)">Copy</button></div>
+                  </div>
+                </div>
+              </template>
+            </section>
+          </div>
+
+          <aside class="stack">
+            <section class="panel flight-panel">
+              <div class="section-head"><div><h2>Flights</h2>
+                <p x-text="match.flights.length ? 'Playing groups and scorekeepers' : 'Suggested from confirmed players'"></p></div></div>
+              <template x-if="!match.flights.length">
+                <div class="flight-list">
+                  <p x-show="!match.suggested_sizes.length">Awaiting confirmed players.</p>
+                  <template x-for="(size, index) in match.suggested_sizes" :key="index">
+                    <div class="flight-summary"><span class="flight-icon" x-text="index + 1"></span>
+                      <div><strong x-text="'Flight ' + (index + 1)"></strong><p x-text="size + ' players'"></p></div></div>
+                  </template>
+                </div>
+              </template>
+              <template x-for="flight in match.flights" :key="flight.id">
+                <details class="flight-details">
+                  <summary><span class="flight-icon" x-text="flight.number"></span>
+                    <span><strong x-text="flight.name"></strong><small x-text="flight.player_ids.length + ' players'"></small></span></summary>
+                  <p x-text="'Scorekeeper · ' + name(flight.scorekeeper_id)"></p>
+                  <ul><template x-for="id in flight.player_ids" :key="id"><li x-text="name(id)"></li></template></ul>
+                </details>
+              </template>
+              <div class="stack spaced" x-show="player.organizer">
+                <button class="button primary" x-show="!match.roster_locked && confirmation !== 'roster'" :disabled="busy || !playing.length" @click="confirmation = 'roster'">Lock roster</button>
+                <div x-show="confirmation === 'roster'" class="stack">
+                  <p>Close registration and move to flight setup?</p>
+                  <div class="actions"><button class="button primary" :disabled="busy" @click="if (await change('/lock-roster')) confirmation = null">Confirm roster lock</button>
+                    <button class="button" @click="confirmation = null">Cancel</button></div>
+                </div>
+                <div class="stack" x-show="match.status === 'SETUP'">
+                  <button class="button primary" :disabled="busy" @click="draft = null; change('/flights/auto')">Auto-balance flights</button>
+                  <button class="button" @click="draft ? draft = null : openDraft()">Assign manually</button>
+                  <button class="button primary" x-show="match.flights.length && !draft" :disabled="busy" @click="if (await change('/start')) await openBetTab('scorecard')">Start round</button>
+                </div>
+              </div>
+              <button class="button primary spaced w-full" x-show="match.status === 'LIVE' || match.status === 'SETTLED'" @click="openBetTab('scorecard')">Open scorecard</button>
+            </section>
+            <section class="panel course-card">
+              <div class="eyebrow">Course</div>
+              <h2 x-text="match.course_name"></h2>
+              <p><span x-text="match.holes.length"></span> holes · Par <span x-text="match.total_par"></span></p>
+            </section>
+          </aside>
+
+          <template x-if="draft">
+            <section class="panel manual-editor">
+              <form class="stack" @submit.prevent="saveDraft()">
+                <div class="section-head"><div><h2>Flight assignments</h2><p>Assign every confirmed player and choose a scorekeeper for each flight.</p></div></div>
+                <label>Number of flights<input x-model.number="draft.count" type="number" min="1" :max="playing.length" required></label>
+                <div class="form-grid">
+                  <template x-for="person in playing" :key="person.id">
+                    <label><span x-text="person.name"></span><select x-model.number="draft.assignments[person.id]" required>
+                      <option value="">Select flight</option><template x-for="n in Math.min(playing.length, Math.max(0, Number(draft.count) || 0))" :key="n"><option :value="n" x-text="'Flight ' + n"></option></template>
+                    </select></label>
+                  </template>
+                  <template x-for="n in Math.min(playing.length, Math.max(0, Number(draft.count) || 0))" :key="'keeper-' + n">
+                    <label><span x-text="'Flight ' + n + ' scorekeeper'"></span><select x-model.number="draft.keepers[n]">
+                      <option :value="player.id" x-text="player.name + ' (organizer)'"></option>
+                      <template x-for="person in playing.filter(p => !p.guest && p.id !== player.id && Number(draft.assignments[p.id]) === n)" :key="person.id">
+                        <option :value="person.id" x-text="person.name"></option>
+                      </template>
+                    </select></label>
+                  </template>
+                </div>
+                <div class="actions"><button class="button primary" :disabled="busy">Save assignments</button><button type="button" class="button" @click="draft = null">Cancel</button></div>
+              </form>
+            </section>
+          </template>
+        </div>
+
+        <div x-show="tab === 'scorecard'" class="stack">
+          <div x-show="!match.flights.length" class="panel"><h2>Scorecard</h2><p>The scorecard opens after the organizer assigns flights.</p></div>
+          <template x-if="flight && holeInfo">
+            <div class="stack">
+              <div class="score-toolbar">
+                <label x-show="!match.single_flight">Flight<select x-model.number="flightId"><template x-for="item in match.flights" :key="item.id"><option :value="item.id" x-text="item.name"></option></template></select></label>
+                <div class="segments" aria-label="Scorecard layout">
+                  <button :aria-pressed="scoreMode === 'hole'" @click="scoreMode = 'hole'">Hole entry</button>
+                  <button :aria-pressed="scoreMode === 'grid'" @click="scoreMode = 'grid'">Full card</button>
+                </div>
+              </div>
+              <section class="panel hole-panel" x-show="scoreMode === 'hole'">
+                <div class="hole-heading">
+                  <div><span class="eyebrow">Current hole</span><h2><span x-text="'Hole ' + hole"></span></h2></div>
+                  <div class="actions"><span class="tag blue" x-text="'Par ' + holeInfo.par"></span><span x-show="holeInfo.is_give_2" class="tag">Give 2</span><span x-show="holeInfo.is_give_4" class="tag">Give 4</span></div>
+                </div>
+                <template x-if="teamCard">
+                  <div class="team-momentum">
+                    <h3>Hole momentum</h3>
+                    <div class="hole-strip momentum-strip" aria-label="Hole momentum">
+                      <template x-for="result in momentum" :key="result.hole">
+                        <button class="hole-button momentum-hole" :data-outcome="result.outcome"
+                          :class="{selected: hole === result.hole}" :aria-pressed="hole === result.hole"
+                          :aria-label="'Hole ' + result.hole + ' · ' + outcomeLabel(result.outcome)"
+                          @click="hole = result.hole">
+                          <span x-text="result.hole"></span>
+                          <small aria-hidden="true" x-text="{A:'A',B:'B',PUSH:'=',PENDING:'–'}[result.outcome]"></small>
+                        </button>
+                      </template>
+                    </div>
+                    <div class="momentum-key" aria-hidden="true"><span data-outcome="A">Team A</span><span data-outcome="B">Team B</span>
+                      <span data-outcome="PUSH">Push</span></div>
+                  </div>
+                </template>
+                <div x-show="!teamCard" class="hole-strip" aria-label="Select hole">
+                  <template x-for="courseHole in match.holes" :key="courseHole.hole_number">
+                    <button class="hole-button" :aria-label="'Hole ' + courseHole.hole_number"
+                      :class="{active: hole === courseHole.hole_number, complete: flight.player_ids.every(id => strokes(id, courseHole.hole_number) !== null)}"
+                      :aria-pressed="hole === courseHole.hole_number" @click="hole = courseHole.hole_number" x-text="courseHole.hole_number"></button>
+                  </template>
+                </div>
+                <template x-if="mayManageFlight && match.status === 'LIVE'">
+                  <div class="hole-market">
+                    <p x-show="(betData?.started_holes[flightId] || 0) >= hole">This hole’s betting cutoff has passed.</p>
+                    <div x-show="(betData?.started_holes[flightId] || 0) < hole">
+                      <p x-show="liveHoleWindows.length" x-text="liveHoleWindows.length + ' open market window(s) at this boundary.'"></p>
+                      <button x-show="confirmation !== 'start-hole'" class="button compact" :disabled="!online || !betData || betBusy" @click="confirmation = 'start-hole'">Start hole</button>
+                      <div class="actions" x-show="confirmation === 'start-hole'">
+                        <button class="button compact primary" :disabled="betBusy || !online" @click="startSelectedHole()">Close markets and start</button>
+                        <button class="button compact" @click="confirmation = null">Cancel</button>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+                <p class="section-note" x-show="match.status !== 'LIVE'" x-text="match.status === 'SETTLED' ? 'Scores are locked.' : 'Score entry opens when the round starts.'"></p>
+                <div x-show="teamCard" class="winner-banner" :data-outcome="currentOutcome.outcome"
+                  aria-live="polite" x-text="winnerBanner"></div>
+                <div :class="{'team-cards': teamCard}">
+                  <template x-for="group in scoreGroups" :key="group.code">
+                    <section :class="{'team-score-card': teamCard, 'winning-team': teamCard && currentOutcome.outcome === group.code}"
+                      :data-team="group.code">
+                      <header x-show="teamCard" class="team-card-heading">
+                        <h3 x-text="teamLabel(group.code)"></h3>
+                        <span x-show="group.code !== 'NONE'" x-text="(group.code === 'A' ? currentOutcome.a : currentOutcome.b) === null ?
+                          'Awaiting scores' : 'Best · ' + (group.code === 'A' ? currentOutcome.a : currentOutcome.b)"></span>
+                      </header>
+                      <template x-for="id in group.players" :key="id">
+                  <div class="score-row">
+                    <div class="person">
+                      <span class="avatar" x-text="initials(name(id))"></span>
+                      <div><div class="score-player-name"><strong x-text="name(id)"></strong>
+                        <span class="best-badge" x-show="bestStroke(id, group.code, hole)">Best stroke</span></div><p x-text="totals(id).count ? totals(id).gross + ' gross · ' + signed(totals(id).diff) + ' · ' + totals(id).count + '/18' : 'No scores entered'"></p></div>
+                    </div>
+                    <div class="score-controls" x-show="canEdit(id)">
+                      <template x-for="offset in [-1, 0, 1, 2, 3]" :key="offset">
+                        <button class="score-button" :aria-label="name(id) + ' ' + (offset === 0 ? 'par' : signed(offset))"
+                          :aria-pressed="strokes(id, hole) === holeInfo.par + offset"
+                          @click="record(id, holeInfo.par + offset)" x-text="offset === 0 ? 'Par' : signed(offset)"></button>
+                      </template>
+                    </div>
+                    <div class="stepper">
+                      <button x-show="canEdit(id)" @click="record(id, (strokes(id, hole) ?? holeInfo.par) - 1)" :aria-label="'Decrease ' + name(id) + ' score'">−</button>
+                      <output :aria-label="name(id) + ' strokes'" x-text="strokes(id, hole) ?? '–'"></output>
+                      <button x-show="canEdit(id)" @click="record(id, (strokes(id, hole) ?? holeInfo.par) + 1)" :aria-label="'Increase ' + name(id) + ' score'">+</button>
+                    </div>
+                  </div>
+                </template>
+                    </section>
+                  </template>
+                </div>
+                <div class="actions score-navigation">
+                  <button class="button" :disabled="hole === 1" @click="hole--">Previous hole</button>
+                  <button class="button primary" :disabled="hole === 18" @click="hole++">Next hole</button>
+                </div>
+              </section>
+              <section class="panel table-panel" x-show="scoreMode === 'grid'">
+                <div class="section-head padded"><div><h2>18-hole scorecard</h2><p x-text="flight.name + ' · Par ' + match.total_par"></p></div></div>
+                <div class="table-scroll" tabindex="0" aria-label="Scrollable full scorecard">
+                  <table>
+                    <thead><tr><th scope="col">Player</th>
+                      <template x-for="courseHole in match.holes" :key="courseHole.hole_number"><th scope="col" x-text="courseHole.hole_number"></th></template>
+                      <th scope="col">Gross</th><th scope="col">± Par</th></tr>
+                      <tr><th scope="row">Par</th><template x-for="courseHole in match.holes" :key="courseHole.hole_number">
+                        <td x-text="courseHole.par"></td></template><td x-text="match.total_par"></td><td></td></tr>
+                    </thead>
+                    <template x-for="group in scoreGroups" :key="group.code">
+                      <tbody>
+                        <tr x-show="teamCard" class="score-table-team" :data-team="group.code"><th colspan="21" scope="rowgroup" x-text="teamLabel(group.code)"></th></tr>
+                        <template x-for="id in group.players" :key="id"><tr><th scope="row" x-text="name(id)"></th>
+                          <template x-for="courseHole in match.holes" :key="courseHole.hole_number">
+                            <td :class="{under: strokes(id, courseHole.hole_number) !== null && strokes(id, courseHole.hole_number) < courseHole.par,
+                              over: strokes(id, courseHole.hole_number) > courseHole.par,
+                              'grid-best': bestStroke(id, group.code, courseHole.hole_number)}" :data-team="group.code"
+                              :aria-label="bestStroke(id, group.code, courseHole.hole_number) ? strokes(id, courseHole.hole_number) + ' · Best stroke' : null"
+                              x-text="strokes(id, courseHole.hole_number) ?? '–'"></td>
+                          </template><td x-text="totals(id).count ? totals(id).gross : '–'"></td><td x-text="totals(id).count ? signed(totals(id).diff) : '–'"></td></tr></template>
+                      </tbody>
+                    </template>
+                  </table>
+                </div>
+              </section>
+              <section class="panel" x-show="conflicts.length">
+                <div class="section-head"><div><h2>Scores needing review</h2><p>Choose which score to keep.</p></div></div>
+                <template x-for="item in conflicts" :key="item.id">
+                  <div class="conflict-row"><div><strong x-text="name(item.data.player_id) + ' · Hole ' + item.data.hole_number"></strong>
+                    <p x-text="item.blocked + ' Saved: ' + (saved(item.data.flight_id, item.data.player_id, item.data.hole_number)?.strokes ?? 'blank')
+                      + ' · Your edit: ' + (journal.forCell(item).at(-1)?.data.strokes ?? item.data.strokes)"></p></div>
+                    <div class="actions"><button class="button compact" :disabled="syncing" @click="resolve(item, false)">Keep saved</button>
+                      <button class="button compact primary" x-show="item.conflict && match.status === 'LIVE'" :disabled="syncing" @click="resolve(item, true)">Apply my score</button></div>
+                  </div>
+                </template>
+              </section>
+              <div class="round-actions" x-show="player.organizer && match.status === 'LIVE'">
+                <button class="button" x-show="confirmation !== 'scores'" :disabled="busy || syncing" @click="confirmation = 'scores'">Settle round</button>
+                <div x-show="confirmation === 'scores'" class="stack">
+                  <p>Lock the scores, update handicaps, and calculate the final transfers?</p>
+                  <div class="actions"><button class="button primary" :disabled="busy || syncing" @click="finish()">Confirm settlement</button>
+                    <button class="button" @click="confirmation = null">Cancel</button></div>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <section class="panel table-panel" x-show="tab === 'leaderboard'">
+          <div class="section-head padded"><div><h2>Leaderboard</h2><p>All flights · Gross and strokes relative to par</p></div></div>
+          <p class="padded" x-show="!leaderboard.length">Flight scores will appear once the round starts.</p>
+          <div class="table-scroll" x-show="leaderboard.length">
+            <table><thead><tr><th scope="col">Player</th><th scope="col">Flight</th><th scope="col">Thru</th><th scope="col">Gross</th><th scope="col">± Par</th></tr></thead>
+              <tbody><template x-for="row in leaderboard" :key="row.id"><tr><th scope="row" x-text="row.name"></th>
+                <td x-text="row.flight"></td><td x-text="row.count || '–'"></td><td x-text="row.count ? row.gross : '–'"></td>
+                <td x-text="row.count ? signed(row.diff) : '–'"></td></tr></template></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="stack" x-show="tab === 'bets'">
+          <div class="section-head"><div><h2>Bets</h2><p x-show="!betsEditable">The market is read-only at this stage of the match.</p></div>
+            <button class="button compact" :disabled="betBusy" @click="loadBets()">Refresh</button>
+          </div>
+          <div class="segments bet-tabs" aria-label="Bet categories">
+            <button :aria-pressed="betSection === 'props'" @click="betSection = 'props'">Group props</button>
+            <button :aria-pressed="betSection === 'team'" @click="betSection = 'team'">Team</button>
+            <button :aria-pressed="betSection === 'pvp'" @click="betSection = 'pvp'">Private PvP</button>
+          </div>
+          <p x-show="!online" class="feedback">Bet changes require a connection. Score edits can still be saved offline.</p>
+          <p x-show="!betData">Loading bets…</p>
+
+          <div id="prop-editor-start" x-show="betSection === 'props' && betData" class="stack">
+            <div class="section-head">
+              <div><h2 x-text="match.single_flight ? 'Flight prop market' : 'Group prop market'"></h2><p x-text="match.single_flight ? 'Share a prop link with spectators.' : 'Members can buy action, including spectators.'"></p></div>
+              <button x-show="betsEditable && betData?.can_post_initial_prop" class="button primary"
+                :disabled="!online || betBusy" @click="openProp()">Post a prop</button>
+            </div>
+            <template x-if="propDraft">
+              <form class="panel stack" @submit.prevent="postProp()">
+                <div class="section-head"><div><h2 x-text="propDraft.parent_prop_bet_id ? 'Post a remaining-holes rescue' : 'Post a prop'"></h2>
+                  <p x-text="propDraft.parent_prop_bet_id ? 'Wait for this two-minute window to close before playing the first hole of the rescue.' : 'Set a server-side deadline before your flight tees off.'"></p></div></div>
+                <div class="form-grid">
+                  <label>Category<select x-model="propDraft.tier"><option value="BIRDIE">Birdie or better</option><option value="PAR">Par or better</option><option value="BOGEY">Bogey or better</option></select></label>
+                  <label>Comparison<select x-model="propDraft.default_comparison"><option value="AT_LEAST">At least (≥)</option><option value="STRICTLY_GREATER">More than (&gt;)</option></select></label>
+                  <label>Target points<input x-model.number="propDraft.target_count" type="number" min="0" max="36" required></label>
+                  <label>Odds multiplier<input x-model="propDraft.default_odds_multiplier" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,6})?" required></label>
+                  <label>Exposure cap (MMK, optional)<input x-model="propDraft.max_total_stake" inputmode="numeric" pattern="[0-9]{1,19}"></label>
+                  <label x-show="!propDraft.parent_prop_bet_id">Minutes until cutoff<input x-model.number="propDraft.window_minutes" type="number" min="1" max="240" required></label>
+                  <label x-show="propDraft.parent_prop_bet_id">First hole<input x-model.number="propDraft.start_hole" type="number" min="1" max="18" required></label>
+                  <label x-show="propDraft.parent_prop_bet_id">Last hole<input x-model.number="propDraft.end_hole" type="number" min="1" max="18" required></label>
+                </div>
+                <label class="check" x-show="propDraft.tier === 'PAR'"><input type="checkbox" x-model="propDraft.birdie_counts_as_two">Birdie or better counts as two</label>
+                <div class="actions"><button class="button primary" :disabled="!online || betBusy">Open window</button><button type="button" class="button" @click="propDraft = null">Cancel</button></div>
+              </form>
+            </template>
+            <p class="panel" x-show="!visibleProps.length">No props have been posted for this match.</p>
+            <template x-for="prop in visibleProps" :key="prop.id">
+              <article class="panel stack" :class="{ 'focused-prop': focusedProp === prop.id }">
+                <div class="section-head">
+                  <div><p class="eyebrow" x-text="prop.seller + (prop.parent ? ' · Rescue prop' : '')"></p>
+                    <h2 x-text="prop.tier[0] + prop.tier.slice(1).toLowerCase() + ' ' + compare(prop.comparison) + ' ' + prop.target"></h2>
+                    <p x-text="'Holes ' + prop.start + '–' + prop.end + ' · ' + oddsText(prop.odds) + '× symmetric payout' + (prop.birdie_twice ? ' · Birdie = 2' : '')"></p></div>
+                  <span class="tag" :class="{blue: windowOpen(prop)}" x-text="windowText(prop)"></span>
+                </div>
+                <p x-text="'Posted rules · ' + prop.earned + ' earned · maximum ' + prop.ceiling + (prop.dead ? ' · Out of reach for all accepted entries' : '')"></p>
+                <p x-show="prop.remaining_cap !== null" x-text="mmk(prop.remaining_cap) + ' MMK exposure available'"></p>
+
+                <template x-if="windowOpen(prop) && player.id !== prop.seller_id && !prop.entries.length">
+                  <div class="actions">
+                    <button class="button primary compact" :disabled="!online || betBusy" @click="openEntry(prop, false)">Buy action</button>
+                    <button x-show="!prop.parent" class="button compact" :disabled="!online || betBusy" @click="openEntry(prop, true)">Counter-offer</button>
+                  </div>
+                </template>
+                <template x-if="entryDraft?.prop_id === prop.id && windowOpen(prop)">
+                  <form class="panel stack" @submit.prevent="postEntry()">
+                    <div class="form-grid">
+                      <label>Stake (MMK)<input x-model="entryDraft.stake_amount" inputmode="numeric" pattern="[0-9]{1,19}" required></label>
+                      <label x-show="entryDraft.counter">Comparison<select x-model="entryDraft.comparison"><option value="AT_LEAST">At least (≥)</option><option value="STRICTLY_GREATER">More than (&gt;)</option></select></label>
+                      <label x-show="entryDraft.counter">Odds multiplier<input x-model="entryDraft.odds" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,6})?" required></label>
+                    </div>
+                    <p x-show="quote(entryDraft.stake_amount, entryDraft.odds)" x-text="'The loser owes ' + mmk(quote(entryDraft.stake_amount, entryDraft.odds)) + ' MMK in either direction.'"></p>
+                    <div class="actions"><button class="button primary" :disabled="!online || betBusy || !quote(entryDraft.stake_amount, entryDraft.odds)"
+                      x-text="entryDraft.counter ? 'Send counter-offer' : 'Confirm purchase'"></button>
+                      <button type="button" class="button" @click="entryDraft = null">Cancel</button></div>
+                  </form>
+                </template>
+                <div class="actions" x-show="prop.seller_id === player.id && (betsEditable || prop.share_token)">
+                  <button class="button compact" x-show="prop.share_token" @click="shareProp(prop)">Share prop</button>
+                  <button class="button compact" x-show="windowOpen(prop)" :disabled="!online || betBusy"
+                    @click="betChange('/bets/props/' + prop.id + '/close', 'POST', undefined, 'Market window closed.')">Close purchases</button>
+                  <button class="button compact" x-show="match.status === 'LIVE' && !prop.parent && !prop.amendment && !windowOpen(prop) && prop.entries.some(entry => entry.status === 'ACCEPTED')"
+                    :disabled="!online || betBusy" @click="openAmendment(prop)">Propose amendment</button>
+                  <button class="button compact" x-show="match.status === 'LIVE' && !prop.parent && prop.dead && !prop.has_rescue && !windowOpen(prop.amendment)"
+                    :disabled="!online || betBusy" @click="openProp(prop); $nextTick(() => document.getElementById('prop-editor-start').scrollIntoView({block:'start'}))">Open rescue</button>
+                </div>
+                <template x-if="amendDraft?.prop_id === prop.id">
+                  <form class="panel stack" @submit.prevent="postAmendment()">
+                    <div class="form-grid">
+                      <label>First hole under new rules<input x-model.number="amendDraft.effective_from_hole" type="number" min="2" max="18" required></label>
+                      <label>Odds for the whole entry<input x-model="amendDraft.adjusted_odds_multiplier" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,6})?" required></label>
+                    </div>
+                    <label class="check" x-show="prop.tier === 'PAR'"><input type="checkbox" x-model="amendDraft.birdie_counts_as_two">Birdie or better counts as two from this hole</label>
+                    <p>Buyers have two minutes to decide. Let the window close before playing the specified hole.</p>
+                    <div class="actions"><button class="button primary" :disabled="!online || betBusy">Send amendment</button><button type="button" class="button" @click="amendDraft = null">Cancel</button></div>
+                  </form>
+                </template>
+
+                <template x-if="prop.amendment">
+                  <div class="amendment-box">
+                    <strong x-text="'Amendment from hole ' + prop.amendment.hole"></strong>
+                    <p x-text="oddsText(prop.amendment.odds) + '× on the whole entry' + (prop.tier === 'PAR' ? (prop.amendment.birdie_twice ? ' · Birdie = 2 from this hole' : ' · Birdie = 1 from this hole') : '') + ' · ' + windowText(prop.amendment)"></p>
+                  </div>
+                </template>
+                <template x-for="entry in prop.entries" :key="entry.id">
+                  <div class="bet-row">
+                    <div><strong x-text="entry.buyer_id === player.id ? 'Your entry' : entry.buyer"></strong>
+                      <p x-text="(entry.status === 'PENDING' && !windowOpen(prop) ? 'Expired' : entry.status[0] + entry.status.slice(1).toLowerCase())
+                        + ' · ' + compare(entry.comparison) + ' ' + prop.target + ' · ' + mmk(entry.payout) + ' MMK payout'"></p>
+                      <p x-show="entry.status === 'ACCEPTED'" x-text="entry.earned + ' earned · maximum ' + entry.ceiling + (entry.amendment_decision ? ' · Amendment ' + entry.amendment_decision.toLowerCase() : '')"></p>
+                    </div>
+                    <div class="actions" x-show="entry.status === 'PENDING' && prop.seller_id === player.id && windowOpen(prop)">
+                      <button class="button primary compact" :disabled="!online || betBusy" @click="decideEntry(prop, entry, true)">Accept counter</button>
+                      <button class="button compact" :disabled="!online || betBusy" @click="decideEntry(prop, entry, false)">Decline</button>
+                    </div>
+                    <div class="actions" x-show="entry.status === 'ACCEPTED' && entry.buyer_id === player.id && !entry.amendment_decision && windowOpen(prop.amendment)">
+                      <button class="button primary compact" :disabled="!online || betBusy" @click="decideAmendment(prop, true)"
+                        x-text="'Accept · ' + mmk(entry.amendment_payout) + ' MMK payout'"></button>
+                      <button class="button compact" :disabled="!online || betBusy" @click="decideAmendment(prop, false)">Keep original terms</button>
+                    </div>
+                  </div>
+                </template>
+              </article>
+            </template>
+          </div>
+
+          <div x-show="betSection === 'team' && betData" class="stack">
+            <div class="section-head"><div><h2>Team best ball</h2><p>Each player on the losing team owes the stake on a lost hole. Ties push.</p></div>
+              <button class="button primary" x-show="betsEditable && match.flights.some(f => player.organizer || f.scorekeeper_id === player.id)"
+                :disabled="!online || betBusy" @click="openTeam()">Set team segment</button></div>
+            <template x-if="teamDraft">
+              <form class="panel stack" @submit.prevent="saveTeam()">
+                <div class="form-grid">
+                  <label>Flight<select x-model.number="teamDraft.flight" :disabled="teamDraft.existing">
+                    <template x-for="f in match.flights.filter(f => player.organizer || f.scorekeeper_id === player.id)" :key="f.id"><option :value="f.id" x-text="f.name"></option></template>
+                  </select></label>
+                  <label>First hole<input x-model.number="teamDraft.start_hole" :disabled="teamDraft.existing" type="number" min="1" max="18" required></label>
+                  <label>Last hole<input x-model.number="teamDraft.end_hole" type="number" min="1" max="18" required></label>
+                  <label>Stake per player (MMK)<input x-model="teamDraft.base_stake_per_player" inputmode="numeric" pattern="[0-9]{1,19}" required></label>
+                </div>
+                <div class="form-grid"><template x-for="id in selectedTeamFlight?.player_ids || []" :key="id">
+                  <label><span x-text="name(id)"></span><select x-model="teamDraft.sides[id]" :disabled="match.single_flight">
+                    <option value="">No team</option><option value="a">Team A</option><option value="b">Team B</option>
+                  </select></label>
+                </template></div>
+                <div class="actions"><button class="button primary" :disabled="!online || betBusy">Save team segment</button><button type="button" class="button" @click="teamDraft = null">Cancel</button></div>
+              </form>
+            </template>
+            <p class="panel" x-show="!betData?.team.length">No team segments yet.</p>
+            <template x-for="team in betData?.team || []" :key="team.id">
+              <article class="panel stack">
+                <div class="section-head">
+                  <div><h2 x-text="match.flights.find(f => f.id === team.flight_id)?.name + ' · Holes ' + team.start + '–' + team.end"></h2>
+                    <p x-text="mmk(team.stake) + ' MMK per losing player per hole'"></p></div>
+                  <button class="button compact" x-show="!team.locked && (player.organizer || match.flights.find(f => f.id === team.flight_id)?.scorekeeper_id === player.id)" :disabled="!online || betBusy" @click="openTeam(team)">Edit segment</button>
+                </div>
+                <div><strong>Team A</strong><p x-text="team.a.map(id => name(id)).join(', ')"></p></div>
+                <div><strong>Team B</strong><p x-text="team.b.map(id => name(id)).join(', ')"></p></div>
+                <template x-if="team.press_offer || team.presses?.length">
+                  <section class="press-panel stack">
+                    <div class="section-head"><div><h3>Presses</h3>
+                      <p x-show="team.press_offer" x-text="team.press_offer?.holes_down + ' holes down'"></p></div>
+                      <button class="button compact" x-show="team.press_offer" :disabled="!online || betBusy"
+                        @click="openPress('team', team)">Request press</button></div>
+                    <template x-if="pressDraft?.kind === 'team' && pressDraft.id === team.id">
+                      <form class="stack" @submit.prevent="requestPress()">
+                        <div class="form-grid"><label>Press scope<select x-model="pressDraft.scope">
+                          <option value="SINGLE_HOLE">One hole</option>
+                          <option value="REMAINING_HOLES" :disabled="!pressDraft.remaining">Remaining holes</option>
+                        </select></label>
+                        <label>Additional stake (MMK per player per hole)<input x-model="pressDraft.stake" inputmode="numeric" pattern="[0-9]{1,19}" required></label></div>
+                        <p x-text="holeRange(pressDraft.start, pressDraft.scope === 'SINGLE_HOLE' ? pressDraft.start : pressDraft.end) + ' · Requires leading-side approval'"></p>
+                        <div class="actions"><button class="button primary compact" :disabled="!online || betBusy">Send press request</button>
+                          <button class="button compact" type="button" @click="pressDraft = null">Cancel</button></div>
+                      </form>
+                    </template>
+                    <template x-for="press in team.presses" :key="press.id">
+                      <div class="bet-row">
+                        <div><strong x-text="holeRange(press.start, press.end) + ' · ' + mmk(press.stake) + ' MMK per player per hole'"></strong>
+                          <p x-text="'Team ' + press.requesting_side + ' · ' + ({PENDING:'Awaiting approval',APPROVED:'Approved',DECLINED:'Declined',EXPIRED:'Expired'}[pressStatus(press)]) + (pressStatus(press) === 'PENDING' ? ' · ' + windowText({open: true, closes_at: press.closes_at}) : '')"></p></div>
+                        <div class="actions" x-show="press.can_decide && pressStatus(press) === 'PENDING'">
+                          <button class="button primary compact" :disabled="!online || betBusy" @click="decidePress('team', team, press, true)">Approve press</button>
+                          <button class="button compact" :disabled="!online || betBusy" @click="decidePress('team', team, press, false)">Decline press</button>
+                        </div>
+                      </div>
+                    </template>
+                  </section>
+                </template>
+              </article>
+            </template>
+          </div>
+
+          <div x-show="betSection === 'pvp' && betData" class="stack">
+            <div class="section-head"><div><h2>Private PvP</h2><p>Both players must agree before the pair’s first score or the flight’s start signal.</p></div>
+              <button class="button primary" x-show="betsEditable && betData?.pvp_peers.length" :disabled="!online || betBusy" @click="openPvP()">Propose PvP</button></div>
+            <template x-if="pvpDraft">
+              <form class="panel stack" @submit.prevent="postPvP()">
+                <div class="form-grid">
+                  <label>Opponent<select x-model.number="pvpDraft.opponent_id" @change="$nextTick(() => suggestGive())" required>
+                    <option value="">Choose a player</option><template x-for="peer in betData?.pvp_peers || []" :key="peer.id">
+                      <option :value="peer.id" x-text="peer.name + ' · ' + tiers[peer.tier]"></option></template>
+                  </select></label>
+                  <label>Stake per hole (MMK)<input x-model="pvpDraft.stake_per_hole" inputmode="numeric" pattern="[0-9]{1,19}" required></label>
+                  <label>Give mode<select x-model="pvpDraft.give_mode"><option value="NONE">Even</option><option value="GIVE_2">Give 2</option><option value="GIVE_4">Give 4</option></select></label>
+                  <label x-show="pvpDraft.give_mode !== 'NONE'">Receives the stroke<select x-model.number="pvpDraft.give_receiver_id">
+                    <option value="">Choose a player</option><option :value="player.id">You</option>
+                    <option x-show="pvpDraft.opponent_id" :value="pvpDraft.opponent_id" x-text="pvpName(pvpDraft.opponent_id)"></option>
+                  </select></label>
+                </div>
+                <div class="actions"><button class="button primary" :disabled="!online || betBusy">Send private offer</button><button type="button" class="button" @click="pvpDraft = null">Cancel</button></div>
+              </form>
+            </template>
+            <p class="panel" x-show="!betData?.pvp.length">You have no private PvP offers.</p>
+            <template x-for="pair in betData?.pvp || []" :key="pair.id">
+              <div class="panel stack">
+                <div><h2 x-text="pair.opponent"></h2><p x-text="mmk(pair.stake_per_hole) + ' MMK per hole · ' + (pair.give_mode === 'NONE' ? 'Even' : pair.give_mode.replace('GIVE_', 'Give ') + ' to ' + pvpName(pair.give_receiver_id))"></p></div>
+                <span class="tag" x-text="pair.locked && pair.status === 'PENDING' ? 'Expired' : ({PENDING:'Awaiting opponent',ACCEPTED:'Accepted',DECLINED:'Declined'}[pair.status])"></span>
+                <div class="actions" x-show="!pair.locked && pair.status === 'PENDING' && pair.player_b_id === player.id">
+                  <button class="button primary compact" :disabled="!online || betBusy" @click="decidePvP(pair, true)">Accept PvP</button>
+                  <button class="button compact" :disabled="!online || betBusy" @click="decidePvP(pair, false)">Decline</button>
+                </div>
+                <template x-if="pair.press_offer || pair.presses?.length">
+                  <section class="press-panel stack">
+                    <div class="section-head"><div><h3>Presses</h3>
+                      <p x-show="pair.press_offer" x-text="pair.press_offer?.holes_down + ' holes down'"></p></div>
+                      <button class="button compact" x-show="pair.press_offer" :disabled="!online || betBusy"
+                        @click="openPress('pvp', pair)">Request press</button></div>
+                    <template x-if="pressDraft?.kind === 'pvp' && pressDraft.id === pair.id">
+                      <form class="stack" @submit.prevent="requestPress()">
+                        <div class="form-grid"><label>Press scope<select x-model="pressDraft.scope">
+                          <option value="SINGLE_HOLE">One hole</option>
+                          <option value="REMAINING_HOLES" :disabled="!pressDraft.remaining">Remaining holes</option>
+                        </select></label>
+                        <label>Additional stake (MMK per hole)<input x-model="pressDraft.stake" inputmode="numeric" pattern="[0-9]{1,19}" required></label></div>
+                        <p x-text="holeRange(pressDraft.start, pressDraft.scope === 'SINGLE_HOLE' ? pressDraft.start : pressDraft.end) + ' · Requires leading-side approval'"></p>
+                        <div class="actions"><button class="button primary compact" :disabled="!online || betBusy">Send press request</button>
+                          <button class="button compact" type="button" @click="pressDraft = null">Cancel</button></div>
+                      </form>
+                    </template>
+                    <template x-for="press in pair.presses" :key="press.id">
+                      <div class="bet-row">
+                        <div><strong x-text="holeRange(press.start, press.end) + ' · ' + mmk(press.stake) + ' MMK per hole'"></strong>
+                          <p x-text="(press.requested_by_you ? 'You requested' : 'Opponent requested') + ' · ' + ({PENDING:'Awaiting approval',APPROVED:'Approved',DECLINED:'Declined',EXPIRED:'Expired'}[pressStatus(press)]) + (pressStatus(press) === 'PENDING' ? ' · ' + windowText({open: true, closes_at: press.closes_at}) : '')"></p></div>
+                        <div class="actions" x-show="press.can_decide && pressStatus(press) === 'PENDING'">
+                          <button class="button primary compact" :disabled="!online || betBusy" @click="decidePress('pvp', pair, press, true)">Approve press</button>
+                          <button class="button compact" :disabled="!online || betBusy" @click="decidePress('pvp', pair, press, false)">Decline press</button>
+                        </div>
+                      </div>
+                    </template>
+                  </section>
+                </template>
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <section class="stack" x-show="tab === 'wallet'">
+          <p x-show="!betData">Loading wallet…</p>
+          <template x-if="betData">
+            <div class="stack">
+              <section class="panel wallet-panel">
+                <div class="section-head">
+                  <div><p class="eyebrow" x-text="betData.settlement ? 'Final settlement' : 'Provisional balance'"></p><h2>Your net balance</h2></div>
+                  <strong class="wallet-total" x-text="mmk(betData.wallet.total_net, true) + ' MMK'"></strong>
+                </div>
+                <div class="stats"><template x-for="item in walletRows" :key="item[0]">
+                  <div><span class="stat-num" x-text="mmk(item[1], true)"></span><span x-text="item[0]"></span></div>
+                </template></div>
+              </section>
+              <section class="panel stack" x-show="betData.private_pvp.length">
+                <div><h2>Your private PvP breakdown</h2><p>Visible only to the players in each wager.</p></div>
+                <template x-for="item in betData.private_pvp" :key="item.bet_id">
+                  <div class="bet-row"><div><strong x-text="pvpName(item.opponent_id)"></strong><p x-text="mmk(item.stake_per_hole) + ' MMK per hole'"></p></div>
+                    <strong x-text="mmk(item.net, true) + ' MMK'"></strong>
+                    <ul class="press-breakdown" x-show="item.presses?.length">
+                      <li x-text="'Base wager · ' + mmk(item.base_net, true) + ' MMK'"></li>
+                      <template x-for="press in item.presses || []" :key="press.id"><li
+                        x-text="'Press · ' + holeRange(press.start, press.end) + ' · ' + mmk(press.net, true) + ' MMK'"></li></template>
+                    </ul></div>
+                </template>
+              </section>
+              <div class="panel stack" x-show="!betData.settlement">
+                <p>Final transfers appear after the organizer settles the round.</p>
+                <div class="actions" x-show="match.single_flight && player.organizer && match.status === 'LIVE'">
+                  <button class="button primary" x-show="confirmation !== 'scores'" :disabled="busy || syncing" @click="confirmation = 'scores'">Settle round</button>
+                  <button class="button primary" x-show="confirmation === 'scores'" :disabled="busy || syncing" @click="finish()">Confirm settlement</button>
+                  <button class="button" x-show="confirmation === 'scores'" @click="confirmation = null">Cancel</button>
+                </div>
+              </div>
+              <section class="panel stack" x-show="personalFlight?.settle_command">
+                <div><h2>Post receipts to Telegram</h2><p>Run this command in the configured private group after scores sync.</p></div>
+                <div class="link-copy">
+                  <input aria-label="Telegram settlement command" :value="personalFlight?.settle_command || ''" readonly @focus="$el.select()">
+                  <button class="text-button" @click="navigator.clipboard?.writeText(personalFlight.settle_command)">Copy command</button>
+                </div>
+              </section>
+              <template x-if="betData.settlement">
+                <div class="stack">
+                  <section class="panel stack">
+                    <div class="section-head"><h2>Who Pays Whom</h2>
+                      <div class="actions" x-show="match.single_flight">
+                        <button class="button compact" :disabled="receiptBusy" @click="downloadReceipt('scorecard')">Scorecard PNG</button>
+                        <button class="button compact" :disabled="receiptBusy" @click="downloadReceipt('settlement')">Settlement PNG</button>
+                      </div>
+                    </div>
+                    <p x-show="!betData.settlement.transfers.length">No payments are due.</p>
+                    <template x-for="(row, i) in betData.settlement.transfers" :key="i">
+                      <div class="transfer-card">
+                        <div><small>From</small><strong x-text="settlementName(row.from_player)"></strong></div>
+                        <div><small>To</small><strong x-text="settlementName(row.to_player)"></strong></div>
+                        <strong class="transfer-amount" x-text="mmk(row.amount_mmk) + ' MMK'"></strong>
+                      </div>
+                    </template>
+                  </section>
+                  <section class="panel table-panel">
+                    <div class="section-head padded"><div><h2>Group settlement</h2><p>Amounts in MMK</p></div></div>
+                    <div class="table-scroll" tabindex="0" aria-label="Scrollable settlement table">
+                      <table><thead><tr><th scope="col">Player</th><th scope="col">Prop net</th><th scope="col">Team net</th><th scope="col">PvP net</th><th scope="col">Total net</th></tr></thead>
+                        <tbody><template x-for="row in betData.settlement.players" :key="row.player_id">
+                          <tr><th scope="row" x-text="row.name"></th><td x-text="mmk(row.prop_net, true)"></td>
+                            <td x-text="mmk(row.team_net, true)"></td><td x-text="mmk(row.pvp_net, true)"></td>
+                            <td x-text="mmk(row.total_net, true)"></td></tr>
+                        </template></tbody>
+                      </table>
+                    </div>
+                  </section>
+                  <template x-if="match.single_flight">
+                    <details class="panel audit-panel" @toggle="openSettlementAudit($event)">
+                      <summary><strong>Double-Check Audit</strong><span>Hole-by-hole scores and settlement math</span></summary>
+                      <p class="spaced" x-show="auditBusy">Loading audit…</p>
+                      <button class="button compact spaced" x-show="!auditBusy && auditId !== matchId" @click="openSettlementAudit({target:{open:true}})">Load audit</button>
+                      <template x-if="audit && auditId === matchId">
+                        <div class="stack spaced">
+                          <section class="audit-section">
+                            <h3>Scores and best ball</h3>
+                            <div class="table-scroll" tabindex="0" aria-label="Scrollable scores and best-ball audit">
+                              <table><thead><tr><th scope="col">Hole</th><th scope="col">Par</th>
+                                <template x-for="row in audit.scores.roster" :key="row.id"><th scope="col" :data-team="row.team">
+                                  <span x-text="row.name"></span><small x-show="row.team !== 'NONE'" x-text="teamLabel(row.team)"></small>
+                                </th></template><th scope="col">Best A</th><th scope="col">Best B</th><th scope="col">Result</th>
+                              </tr></thead>
+                              <tbody><template x-for="row in audit.scores.holes" :key="row.hole"><tr>
+                                <th scope="row" x-text="row.hole"></th><td x-text="row.par"></td>
+                                <template x-for="(strokes, index) in row.strokes" :key="index"><td x-text="strokes ?? '—'"></td></template>
+                                <td x-text="row.best_a ?? '—'"></td><td x-text="row.best_b ?? '—'"></td><td x-text="outcomeLabel(row.outcome)"></td>
+                              </tr></template></tbody></table>
+                            </div>
+                          </section>
+                          <section class="audit-section stack" x-show="audit.team_segments.length">
+                            <h3>Team best ball and approved presses</h3>
+                            <template x-for="segment in audit.team_segments" :key="segment.kind + ':' + segment.id">
+                              <details class="audit-detail">
+                                <summary><strong x-text="(segment.kind === 'PRESS' ? 'Approved team press' : 'Team wager') + ' · ' + holeRange(segment.start, segment.end)"></strong>
+                                  <span x-text="mmk(segment.stake) + ' MMK per losing player per hole'"></span></summary>
+                                <div class="audit-totals"><template x-for="row in segment.totals" :key="row.player_id"><span class="tag"
+                                  x-text="auditName(row.player_id) + ' ' + mmk(row.net, true)"></span></template></div>
+                                <div class="table-scroll" tabindex="0" aria-label="Scrollable team wager audit">
+                                  <table><thead><tr><th scope="col">Hole</th><th scope="col">Best A</th><th scope="col">Best B</th>
+                                    <th scope="col">Result</th><th scope="col">Pot</th><th scope="col">Player net (MMK)</th></tr></thead>
+                                  <tbody><template x-for="row in segment.holes" :key="row.hole"><tr><th scope="row" x-text="row.hole"></th>
+                                    <td x-text="row.best_a"></td><td x-text="row.best_b"></td><td x-text="outcomeLabel(row.outcome)"></td>
+                                    <td x-text="mmk(row.pot)"></td><td x-text="row.allocations.map(item => auditName(item.player_id) + ' ' + mmk(item.net, true)).join(' · ') || '—'"></td>
+                                  </tr></template></tbody></table>
+                                </div>
+                              </details>
+                            </template>
+                          </section>
+                          <section class="audit-section stack" x-show="audit.props.length">
+                            <h3>Prop math</h3>
+                            <template x-for="prop in audit.props" :key="prop.id">
+                              <details class="audit-detail">
+                                <summary><strong x-text="prop.seller + (prop.rescue ? ' · Rescue · ' : ' · ') + prop.tier.toLowerCase() + ' ' + compare(prop.comparison) + ' ' + prop.target"></strong>
+                                  <span x-text="holeRange(prop.start, prop.end) + ' · ' + prop.earned + ' points under posted rules'"></span></summary>
+                                <p class="audit-totals" x-show="!prop.entries.length">Entry terms are visible to the seller and the buyer.</p>
+                                <template x-for="entry in prop.entries" :key="entry.id">
+                                  <div class="audit-entry">
+                                    <div class="section-head"><div><strong x-text="entry.other_party + ' · ' + entry.earned + ' earned · Target ' + compare(entry.comparison) + ' ' + prop.target"></strong>
+                                      <p x-text="mmk(entry.stake) + ' × ' + oddsText(entry.odds) + ' = ' + mmk(entry.payout) + ' MMK'
+                                        + (entry.amendment_from ? ' · Amendment from hole ' + entry.amendment_from : '')"></p></div>
+                                      <strong x-text="mmk(entry.net, true) + ' MMK'"></strong></div>
+                                    <div class="table-scroll" tabindex="0" aria-label="Scrollable prop points audit">
+                                      <table><thead><tr><th scope="col">Hole</th><th scope="col">Par</th><th scope="col">Strokes</th>
+                                        <th scope="col">Birdie rule</th><th scope="col">Points</th></tr></thead>
+                                        <tbody><template x-for="row in entry.holes" :key="row.hole"><tr><th scope="row" x-text="row.hole"></th>
+                                          <td x-text="row.par"></td><td x-text="row.strokes"></td>
+                                          <td x-text="prop.tier === 'PAR' ? (row.birdie_twice ? 'Counts as 2' : 'Counts as 1') : '—'"></td>
+                                          <td x-text="row.points"></td></tr></template></tbody></table>
+                                    </div>
+                                  </div>
+                                </template>
+                              </details>
+                            </template>
+                          </section>
+                          <section class="audit-section stack" x-show="audit.private_pvp.length">
+                            <h3>Your PvP and approved presses</h3>
+                            <template x-for="pair in audit.private_pvp" :key="pair.id">
+                              <details class="audit-detail">
+                                <summary><strong x-text="pair.opponent + ' · ' + mmk(pair.net, true) + ' MMK'"></strong>
+                                  <span x-text="pair.give_mode === 'NONE' ? 'Even' : pair.give_mode.replace('GIVE_', 'Give ') + ' to ' + pair.give_receiver"></span></summary>
+                                <template x-for="segment in pair.segments" :key="segment.kind + ':' + segment.id">
+                                  <div class="audit-entry">
+                                    <div class="section-head"><div><strong x-text="(segment.kind === 'PRESS' ? 'Approved PvP press' : 'Base PvP wager') + ' · ' + holeRange(segment.start, segment.end)"></strong>
+                                      <p x-text="mmk(segment.stake) + ' MMK per hole'"></p></div>
+                                      <strong x-text="mmk(segment.net, true) + ' MMK'"></strong></div>
+                                    <div class="table-scroll" tabindex="0" aria-label="Scrollable private PvP audit">
+                                      <table><thead><tr><th scope="col">Hole</th><th scope="col">You, gross → net</th>
+                                        <th scope="col">Opponent, gross → net</th><th scope="col">Result</th><th scope="col">Your net (MMK)</th></tr></thead>
+                                        <tbody><template x-for="row in segment.holes" :key="row.hole"><tr><th scope="row" x-text="row.hole"></th>
+                                          <td x-text="row.your_strokes + ' → ' + row.your_adjusted"></td>
+                                          <td x-text="row.opponent_strokes + ' → ' + row.opponent_adjusted"></td>
+                                          <td x-text="{WIN:'Win',LOSS:'Loss',PUSH:'Push'}[row.outcome]"></td><td x-text="mmk(row.net, true)"></td>
+                                        </tr></template></tbody></table>
+                                    </div>
+                                  </div>
+                                </template>
+                              </details>
+                            </template>
+                          </section>
+                        </div>
+                      </template>
+                    </details>
+                  </template>
+                </div>
+              </template>
+            </div>
+          </template>
+        </section>
+
+        <div class="stack" x-show="tab === 'courses'">
+          <section class="panel stack">
+            <div class="section-head"><div><h2>Courses</h2><p>Manage the group’s pars and give holes.</p></div>
+              <button class="button primary compact" @click="courseDraft()">Add course</button></div>
+            <template x-for="course in courses" :key="course.id">
+              <div class="course-row"><div><strong x-text="course.name"></strong><p x-text="'Par ' + course.total_par + (course.is_active ? '' : ' · Inactive')"></p></div>
+                <button class="button compact" @click="courseDraft(course)" x-text="course.editable ? 'Edit' : 'Copy template'"></button></div>
+            </template>
+            <button class="button self-start" x-show="!match.single_flight" @click="newMatch = !newMatch; matchForm = {course_id: match.course_id, scheduled_date: match.scheduled_date}">Create match day</button>
+            <form class="stack" x-show="newMatch" @submit.prevent="createMatch()">
+              <label>Match title<input x-model="matchForm.title" required maxlength="120"></label>
+              <div class="form-grid"><label>Date<input type="date" x-model="matchForm.scheduled_date" required></label>
+                <label>Course<select x-model.number="matchForm.course_id" required><template x-for="course in courses.filter(c => c.is_active)" :key="course.id"><option :value="course.id" x-text="course.name"></option></template></select></label></div>
+              <button class="button primary self-start">Save match</button>
+            </form>
+          </section>
+          <template x-if="thresholds">
+            <form class="panel stack" @submit.prevent="saveThresholds()">
+              <div class="section-head"><div><h2>Handicap thresholds</h2><p>Set the highest index in each tier. Players above Medium are Beginners.</p></div></div>
+              <div class="form-grid">
+                <label>Good cutoff<input x-model.number="thresholds.good_max" type="number" step="0.1" required></label>
+                <label>Medium cutoff<input x-model.number="thresholds.medium_max" type="number" step="0.1" required></label>
+              </div>
+              <button class="button primary self-start">Save thresholds</button>
+            </form>
+          </template>
+          <template x-if="editCourse">
+            <form class="panel stack" @submit.prevent="saveCourse()">
+              <h2 x-text="editCourse.id ? 'Edit course' : 'New course'"></h2>
+              <label>Course name<input x-model="editCourse.name" required maxlength="120"></label>
+              <label class="check"><input type="checkbox" x-model="editCourse.is_active">Active course</label>
+              <div class="course-holes">
+                <template x-for="(item, index) in editCourse.holes" :key="index">
+                  <fieldset><legend x-text="'Hole ' + (index + 1)"></legend>
+                    <label>Par<select x-model.number="item.par"><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+                    <label class="check"><input type="checkbox" x-model="item.is_give_2"> Give 2</label>
+                    <label class="check"><input type="checkbox" x-model="item.is_give_4"> Give 4</label>
+                  </fieldset>
+                </template>
+              </div>
+              <div class="actions"><button class="button primary">Save course</button><button type="button" class="button" @click="editCourse = null">Cancel</button></div>
+            </form>
+          </template>
+        </div>
+      </div>
+    </template>
+  </main>
+</body>
+</html>

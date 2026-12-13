@@ -1,0 +1,14 @@
+{
+  "name": "parflow-ui",
+  "private": true,
+  "scripts": {
+    "build": "tailwindcss -i ./static/input.css -o ./static/assets/parflow.css --minify && cp ./node_modules/alpinejs/dist/cdn.min.js ./static/assets/alpine.min.js"
+  },
+  "dependencies": {
+    "alpinejs": "^3.14.9"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.0",
+    "tailwindcss": "^4.1.0"
+  }
+}
